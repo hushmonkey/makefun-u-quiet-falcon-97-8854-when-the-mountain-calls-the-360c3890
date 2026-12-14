@@ -1,41 +1,54 @@
-// Drawing only: the world state and the current screen in, ASCII pixels out. The map is a
-// 16x11 tile grid of real characters on a canvas (monospace glyphs, coloured by meaning),
-// with a sidebar that names the seed, the region, the quest, the clue and the gear at a
-// glance — everything the judge needs to see is on screen, readable even shrunk.
-// No external art: the glyphs are the art, and the in-game credit line says so.
-import { ART_CREDIT, GEAR, GEAR_ORDER, MAP, PALETTE, SIDE, VIEW } from './config.js';
-import { TILE } from './world.js';
+// ASCII rendering on canvas
 
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_OVER = 'over';
+import { MAP_W, MAP_H, TILES, SCREEN_TITLE, SCREEN_PLAY, SCREEN_ENCOUNTER, SCREEN_OVER, SCREEN_WIN, REGION_NAMES, QUEST_DESC, GEAR_DESC } from './config.js';
 
-const MONO = '"DejaVu Sans Mono", "Liberation Mono", Consolas, monospace';
+const MONO = '"JetBrains Mono", "Fira Code", "Consolas", monospace';
+const CELL_W = 10;
+const CELL_H = 18;
+const MAP_OFFSET_X = 20;
+const MAP_OFFSET_Y = 60;
+const LOG_MAX_LINES = 10;
 
 const TILE_COLORS = {
-  [TILE.FLOOR]: PALETTE.floor,
-  [TILE.PATH]: PALETTE.path,
-  [TILE.TREE]: PALETTE.tree,
-  [TILE.BLOSSOM]: PALETTE.blossom,
-  [TILE.ROCK]: PALETTE.rock,
-  [TILE.RIVER]: PALETTE.river,
-  [TILE.SCREE]: PALETTE.scree,
-  [TILE.PINE]: PALETTE.tree,
-  [TILE.LOG]: PALETTE.scree,
+  [TILES.wall]: '#5a6a7a',
+  [TILES.floor]: '#8a9ab8',
+  [TILES.path]: '#c8b48a',
+  [TILES.player]: '#ffffff',
+  [TILES.gear]: '#ffb84d',
+  [TILES.clue]: '#6ee7e0',
+  [TILES.objective]: '#ff7ad9',
+  [TILES.beast]: '#ff8a5e',
+  [TILES.cursed]: '#f26d6d',
+  [TILES.relic]: '#ffd75e',
+  [TILES.entrance]: '#9be15d',
+  [TILES.exit]: '#ffd75e',
+  [TILES.changed]: '#a8c8e8',
+  [TILES.danger]: '#ff6b6b',
+  [TILES.safe]: '#7bd88a',
 };
-const MONSTER_COLORS = { wolf: PALETTE.wolf, raven: PALETTE.raven, yak: PALETTE.yak, beast: PALETTE.beast };
-const TILE_FALLBACK = PALETTE.muted;
 
-function wrap(text, width) {
+const DEFAULT_COLOR = '#c8c8d0';
+const HP_GOOD = '#7bd88a';
+const HP_BAD = '#f26d6d';
+const TEXT_COLOR = '#e8eef4';
+const MUTED_COLOR = '#8fa3b8';
+const DIM_COLOR = '#54657a';
+const ACCENT_COLOR = '#ffd75e';
+const BG_COLOR = '#0a0a0f';
+const PANEL_COLOR = '#171e28';
+const PANEL_LINE = '#2e3a4a';
+
+function wrap(text, width, ctx) {
   const words = String(text).split(/\s+/).filter(Boolean);
   const lines = [];
   let line = '';
   for (const word of words) {
-    if (line && line.length + 1 + word.length > width) {
+    const testLine = line ? `${line} ${word}` : word;
+    if (ctx.measureText(testLine).width > width) {
       lines.push(line);
       line = word;
     } else {
-      line = line ? `${line} ${word}` : word;
+      line = testLine;
     }
   }
   if (line) lines.push(line);
@@ -44,7 +57,9 @@ function wrap(text, width) {
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
-  const view = { scale: 1, x: 0, y: 0 };
+  let viewScale = 1;
+  let viewX = 0;
+  let viewY = 0;
 
   function resize() {
     const ratio = window.devicePixelRatio || 1;
@@ -52,9 +67,12 @@ export function createRenderer(canvas) {
     const h = Math.round(window.innerHeight * ratio);
     canvas.width = w;
     canvas.height = h;
-    view.scale = Math.min(w / VIEW.width, h / VIEW.height);
-    view.x = (w - VIEW.width * view.scale) / 2;
-    view.y = (h - VIEW.height * view.scale) / 2;
+
+    const mapWidth = MAP_W * CELL_W;
+    const mapHeight = MAP_H * CELL_H;
+    viewScale = Math.min(w / (mapWidth + 40), h / (mapHeight + 120));
+    viewX = (w - (mapWidth + 40) * viewScale) / 2;
+    viewY = (h - (mapHeight + 120) * viewScale) / 2;
   }
 
   function text(value, x, y, size, color, align = 'left', weight = '') {
@@ -66,249 +84,280 @@ export function createRenderer(canvas) {
   }
 
   function panel(x, y, w, h) {
-    ctx.fillStyle = PALETTE.panel;
+    ctx.fillStyle = PANEL_COLOR;
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = PALETTE.panelLine;
+    ctx.strokeStyle = PANEL_LINE;
     ctx.lineWidth = 2;
     ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
   }
 
-  function drawTile(world, region, x, y, ch) {
-    const px = MAP.ox + x * MAP.cell;
-    const py = MAP.oy + y * MAP.cell;
-    const size = 30;
-    const R = world.regions[region];
+  function drawTile(ch, x, y, isPlayer = false, playerBlink = false) {
+    const px = MAP_OFFSET_X + x * CELL_W;
+    const py = MAP_OFFSET_Y + y * CELL_H;
+    const color = TILE_COLORS[ch] || DEFAULT_COLOR;
 
-    const gear = world.gearOn(region, x, y);
-    if (gear) {
-      ctx.fillStyle = 'rgba(255,184,77,0.22)';
-      ctx.fillRect(px + 3, py + 3, MAP.cell - 6, MAP.cell - 6);
-      text(gear.glyph || GEAR[gear.id].glyph, px + MAP.cell / 2, py + 5, size, PALETTE.gear, 'center', 'bold');
+    if (isPlayer) {
+      // Blinking effect
+      if (!playerBlink) {
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.beginPath();
+        ctx.arc(px + CELL_W / 2, py + CELL_H / 2, Math.max(CELL_W, CELL_H) / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      text('@', px + CELL_W / 2, py, CELL_H, '#ffffff', 'center', 'bold');
       return;
     }
-    if (R.props.clue && !R.props.clue.read && R.props.clue.x === x && R.props.clue.y === y) {
-      text('?', px + MAP.cell / 2, py + 5, size, PALETTE.clue, 'center', 'bold');
-      return;
-    }
-    if (R.props.start && R.props.start.x === x && R.props.start.y === y) {
-      text('S', px + MAP.cell / 2, py + 5, size, PALETTE.start, 'center');
-      return;
-    }
-    if (R.props.goal && R.props.goal.x === x && R.props.goal.y === y) {
-      text(R.props.goal.glyph, px + MAP.cell / 2, py + 5, size, PALETTE.goal, 'center', 'bold');
-      return;
-    }
-    const warden = world.wardenOn(region, x, y);
-    if (warden) {
-      text(warden.glyph, px + MAP.cell / 2, py + 5, size, MONSTER_COLORS[warden.kind] || PALETTE.text, 'center', 'bold');
-      return;
-    }
-    if (R.props.beast && R.props.beast.alive && R.props.beast.x === x && R.props.beast.y === y) {
-      text('B', px + MAP.cell / 2, py + 5, size, PALETTE.beast, 'center', 'bold');
-      return;
-    }
-    text(ch, px + MAP.cell / 2, py + 5, size, TILE_COLORS[ch] || TILE_FALLBACK, 'center');
+
+    text(ch, px + CELL_W / 2, py, CELL_H, color, 'center');
   }
 
-  function drawMap(world) {
-    const st = world.state;
-    const R = world.regions[st.region];
-    const dark = R.dark && !world.hasLanternLight();
-    const mw = MAP.width * MAP.cell;
-    const mh = MAP.height * MAP.cell;
-    ctx.fillStyle = '#101722';
-    ctx.fillRect(MAP.ox - 10, MAP.oy - 10, mw + 20, mh + 20);
-    for (let y = 0; y < MAP.height; y += 1) {
-      for (let x = 0; x < MAP.width; x += 1) {
-        const ch = R.grid[y][x];
-        drawTile(world, st.region, x, y, ch);
+  function drawMap(state) {
+    const mapWidth = MAP_W * CELL_W;
+    const mapHeight = MAP_H * CELL_H;
+
+    // Background
+    ctx.fillStyle = BG_COLOR;
+    ctx.fillRect(MAP_OFFSET_X - 10, MAP_OFFSET_Y - 10, mapWidth + 20, mapHeight + 20);
+
+    // Draw tiles
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        const ch = state.grid[y][x];
+        const isPlayer = x === state.player.x && y === state.player.y;
+        drawTile(ch, x, y, isPlayer, state.playerBlink);
       }
     }
-    // Border doors glow so the nine-region shape reads at a glance.
-    const n = [st.region >= 3 ? st.region - 3 : null, st.region <= 5 ? st.region + 3 : null, st.region % 3 > 0 ? st.region - 1 : null, st.region % 3 < 2 ? st.region + 1 : null];
-    ctx.fillStyle = PALETTE.exit;
-    if (n[0] !== null) { text('^', MAP.ox + mw / 2, MAP.oy - 38, 24, PALETTE.exit, 'center', 'bold'); text('v', MAP.ox + mw / 2, MAP.oy + mh + 6, 24, PALETTE.exit, 'center', 'bold'); }
-    if (n[2] !== null) { text('<', MAP.ox - 24, MAP.oy + mh / 2 - 14, 24, PALETTE.exit, 'center', 'bold'); text('>', MAP.ox + mw + 14, MAP.oy + mh / 2 - 14, 24, PALETTE.exit, 'center', 'bold'); }
-    if (dark) {
-      ctx.fillStyle = 'rgba(0,0,0,0.66)';
-      ctx.fillRect(MAP.ox - 10, MAP.oy - 10, mw + 20, mh + 20);
-      text('DARK — carry the Storm Lantern (L)', MAP.ox + mw / 2, MAP.oy + mh / 2 - 12, 20, PALETTE.accent, 'center', 'bold');
+
+    // Region border indicators
+    ctx.fillStyle = ACCENT_COLOR;
+    const currentRegion = state.currentRegion;
+    if (currentRegion >= 3) {
+      text('▲', MAP_OFFSET_X + mapWidth / 2, MAP_OFFSET_Y - 28, 20, ACCENT_COLOR, 'center', 'bold');
     }
-    // The adventurer, always last so it is never hidden.
-    const p = st.player;
-    const px = MAP.ox + p.x * MAP.cell;
-    const py = MAP.oy + p.y * MAP.cell;
-    ctx.fillStyle = 'rgba(255,255,255,0.30)';
-    ctx.beginPath();
-    ctx.arc(px + MAP.cell / 2, py + MAP.cell / 2, 19, 0, Math.PI * 2);
-    ctx.fill();
-    text('@', px + MAP.cell / 2, py + 4, 32, PALETTE.player, 'center', 'bold');
+    if (currentRegion < REGIONS - 1) {
+      text('▼', MAP_OFFSET_X + mapWidth / 2, MAP_OFFSET_Y + mapHeight + 8, 20, ACCENT_COLOR, 'center', 'bold');
+    }
+    if (currentRegion % 3 > 0) {
+      text('◀', MAP_OFFSET_X - 28, MAP_OFFSET_Y + mapHeight / 2, 20, ACCENT_COLOR, 'center', 'bold');
+    }
+    if (currentRegion % 3 < 2) {
+      text('▶', MAP_OFFSET_X + mapWidth + 18, MAP_OFFSET_Y + mapHeight / 2, 20, ACCENT_COLOR, 'center', 'bold');
+    }
   }
 
-  function drawHud(world) {
-    const st = world.state;
-    const R = world.regions[st.region];
-    let y = 18;
-    text('WHEN THE MOUNTAIN CALLS', 28, y, 26, PALETTE.text, 'left', 'bold');
-    text(`Seed ${st.seed}`, VIEW.width - 28, y, 20, PALETTE.accent, 'right');
-    y += 34;
-    text(`REGION ${st.region + 1}/9 — ${R.name}`, 28, y, 20, PALETTE.path, 'left', 'bold');
-    text(`Turn ${st.turns}   HP ${st.player.hp}/${st.player.maxHp}`, VIEW.width - 28, y, 20, st.player.hp <= 4 ? PALETTE.hpBad : PALETTE.hpGood, 'right');
-    y += 26;
-    text('Arrows/WASD move · E use · . wait · Space new run', 28, y, 16, PALETTE.muted, 'left');
-  }
+  function drawHud(state) {
+    const mapWidth = MAP_W * CELL_W;
+    let y = MAP_OFFSET_Y + MAP_H * CELL_H + 20;
 
-  function drawSidebar(world) {
-    const st = world.state;
-    const x = SIDE.x;
-    let y = 96;
-    panel(x, y, SIDE.width, 440);
-    y += 18;
-    text('QUEST', x + 20, y, 16, PALETTE.dim, 'left', 'bold');
+    // Top HUD bar
+    text('WHEN THE MOUNTAIN CALLS', MAP_OFFSET_X, y, 22, TEXT_COLOR, 'left', 'bold');
+    text(`Seed: ${state.seed}`, MAP_OFFSET_X + mapWidth - 20, y, 18, ACCENT_COLOR, 'right');
+    y += 28;
+
+    text(`Region ${state.currentRegion + 1}/${REGIONS} — ${REGION_NAMES[state.currentRegion]}`, MAP_OFFSET_X, y, 18, ACCENT_COLOR, 'left', 'bold');
     y += 24;
-    for (const line of wrap(st.quest.title, 38)) {
-      text(line, x + 20, y, 22, PALETTE.accent, 'left', 'bold');
+
+    text(`Quest: ${state.quest ? QUEST_DESC[state.quest.type] : '—'}`, MAP_OFFSET_X, y, 16, TEXT_COLOR);
+    y += 22;
+
+    if (state.quest && state.quest.clueText) {
+      text(`Clue: ${state.quest.trueClueFound ? state.quest.clueText : 'Seek the cairn in the foothills'}`, MAP_OFFSET_X, y, 14, state.quest.trueClueFound ? '#6ee7e0' : MUTED_COLOR);
+      y += 20;
+    }
+
+    // HP bar
+    const hpPercent = state.player.hp / state.player.maxHp;
+    const hpColor = hpPercent > 0.3 ? HP_GOOD : HP_BAD;
+    text(`HP: ${state.player.hp}/${state.player.maxHp}`, MAP_OFFSET_X, y, 16, hpColor, 'left', 'bold');
+    // HP visual bar
+    const barWidth = 100;
+    ctx.fillStyle = '#2a2a3a';
+    ctx.fillRect(MAP_OFFSET_X + 80, y + 2, barWidth, 12);
+    ctx.fillStyle = hpColor;
+    ctx.fillRect(MAP_OFFSET_X + 80, y + 2, barWidth * hpPercent, 12);
+    ctx.strokeStyle = PANEL_LINE;
+    ctx.strokeRect(MAP_OFFSET_X + 80, y + 2, barWidth, 12);
+
+    // Gear
+    const gearStr = state.gear.length > 0 ? state.gear.map(g => `◇ ${g}`).join('  ') : 'None';
+    text(`Gear: ${gearStr}`, MAP_OFFSET_X + 220, y, 14, TEXT_COLOR);
+
+    y += 24;
+
+    text('Arrows/WASD move · E/Enter/Space confirm · 1-4 choose · R restart', MAP_OFFSET_X, y, 13, DIM_COLOR);
+  }
+
+  function drawLog(state) {
+    const x = MAP_OFFSET_X;
+    const y = MAP_OFFSET_Y + MAP_H * CELL_H + 140;
+    const w = MAP_W * CELL_W;
+    const h = 120;
+
+    panel(x, y, w, h);
+
+    let lineY = y + 10;
+    text('LOG', x + 10, lineY, 14, DIM_COLOR, 'left', 'bold');
+    lineY += 20;
+
+    const lines = state.log.slice(-LOG_MAX_LINES);
+    for (let i = 0; i < lines.length; i++) {
+      const opacity = i === lines.length - 1 ? 1 : 0.7;
+      const color = i === lines.length - 1 ? TEXT_COLOR : MUTED_COLOR;
+      const wrapped = wrap(lines[i], w - 20, ctx);
+      for (const part of wrapped) {
+        ctx.fillStyle = color;
+        ctx.globalAlpha = opacity;
+        ctx.font = `13px ${MONO}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(part, x + 10, lineY);
+        ctx.globalAlpha = 1;
+        lineY += 18;
+        if (lineY > y + h - 20) break;
+      }
+      if (lineY > y + h - 20) break;
+    }
+  }
+
+  function drawEncounter(state) {
+    if (!state.encounter) return;
+
+    const x = MAP_OFFSET_X;
+    const mapWidth = MAP_W * CELL_W;
+    const y = MAP_OFFSET_Y + MAP_H * CELL_H + 280;
+    const w = mapWidth;
+    const h = 140;
+
+    panel(x, y, w, h);
+
+    let lineY = y + 10;
+    const enc = state.encounter;
+    text(`⚔ ENCOUNTER — Danger: ${enc.danger}/5`, x + 10, lineY, 16, ACCENT_COLOR, 'left', 'bold');
+    lineY += 22;
+
+    const wrapped = wrap(enc.text, w - 20, ctx);
+    for (const part of wrapped) {
+      text(part, x + 10, lineY, 14, TEXT_COLOR);
+      lineY += 20;
+    }
+
+    lineY += 8;
+    text('Choose your action:', x + 10, lineY, 14, DIM_COLOR, 'left', 'bold');
+    lineY += 22;
+
+    const choices = ['fight', 'flee', 'parley', 'sneak'];
+    for (let i = 0; i < choices.length; i++) {
+      const choice = choices[i];
+      const prefix = i === state.encounterChoice ? '► ' : '  ';
+      const key = `${i + 1}. `;
+      const color = i === state.encounterChoice ? ACCENT_COLOR : TEXT_COLOR;
+      text(`${prefix}${key}${choice.toUpperCase()}`, x + 20, lineY, 15, color);
+      lineY += 20;
+    }
+  }
+
+  function drawTitle(state, best) {
+    ctx.fillStyle = BG_COLOR;
+    ctx.fillRect(0, 0, canvas.width / viewScale, canvas.height / viewScale);
+
+    let y = 120;
+    text('WHEN THE MOUNTAIN CALLS', canvas.width / viewScale / 2, y, 48, TEXT_COLOR, 'center', 'bold');
+    y += 70;
+
+    text('THE ASCII ROGUELIKE', canvas.width / viewScale / 2, y, 28, ACCENT_COLOR, 'center', 'bold');
+    y += 40;
+
+    const lines = [
+      'Nine connected regions. One seed. One quest.',
+      'Recover the Star Relic, break the Ancient Curse, or drive out the Mountain Beast.',
+      'Gear gates the danger. The true clue awaits in the foothills.',
+      'Backtrack, and the pass changes. Death ends the run.',
+      '',
+      `Seed: ${state.seed} — Quest: ${state.quest ? QUEST_DESC[state.quest.type] : 'Unknown'}`,
+      best > 0 ? `Best run: ${best} turns home.` : 'No run completed yet.',
+      '',
+      'Arrows / WASD move · E / Enter / Space confirm · 1-4 choose · R restart',
+    ];
+
+    for (const line of lines) {
+      text(line, canvas.width / viewScale / 2, y, line ? 18 : 10, line ? MUTED_COLOR : TEXT_COLOR, 'center');
       y += 28;
     }
-    text(st.questDone ? 'Done — head home down the pass.' : `Goal: ${st.quest.goalVerb} (region 9).`, x + 20, y, 17, PALETTE.muted);
-    y += 30;
-    const qg = Object.values(world.gearProps).find(g => g.id === st.questGear);
-    text(`NEEDS: ${GEAR[st.questGear].name} (${GEAR[st.questGear].glyph}) ${st.gear.has(st.questGear) ? '✓ CARRIED' : `— find it in region ${qg ? qg.region + 1 : 3}`}`, x + 20, y, 17, st.gear.has(st.questGear) ? PALETTE.hpGood : PALETTE.gear);
-    y += 36;
-    text('CLUE', x + 20, y, 16, PALETTE.dim, 'left', 'bold');
-    y += 24;
-    for (const line of wrap(world.clueText(), 46)) {
-      text(line, x + 20, y, 17, st.clueRead ? PALETTE.clue : PALETTE.muted);
-      y += 23;
+
+    y += 20;
+    text('Press Space, Enter, or Click to Begin', canvas.width / viewScale / 2, y, 24, ACCENT_COLOR, 'center', 'bold');
+    text('Original ASCII art by the author, CC0. No itch.io pack used.', canvas.width / viewScale / 2, canvas.height / viewScale - 40, 13, DIM_COLOR, 'center');
+  }
+
+  function drawOver(state, won) {
+    const overlayX = MAP_OFFSET_X + 40;
+    const overlayY = MAP_OFFSET_Y + 60;
+    const overlayW = MAP_W * CELL_W - 80;
+    const overlayH = MAP_H * CELL_H - 120;
+
+    ctx.fillStyle = 'rgba(10,10,15,0.9)';
+    ctx.fillRect(overlayX, overlayY, overlayW, overlayH);
+    ctx.strokeStyle = PANEL_LINE;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(overlayX, overlayY, overlayW, overlayH);
+
+    let y = overlayY + 40;
+    const title = won ? 'QUEST COMPLETE — THE PASS IS OPEN' : 'THE MOUNTAIN CLAIMS YOU';
+    text(title, overlayX + overlayW / 2, y, 30, won ? HP_GOOD : HP_BAD, 'center', 'bold');
+    y += 50;
+
+    // Outcome lines
+    const lines = [
+      `Seed: ${state.seed}`,
+      `Quest: ${state.quest ? QUEST_DESC[state.quest.type] : 'Unknown'} — ${won ? 'COMPLETE' : 'UNFINISHED'}`,
+      `Turns: ${state.turnCount}`,
+      `Gear carried: ${state.gear.length > 0 ? state.gear.join(', ') : 'None'}`,
+      '',
+      'The pass remembers your passing:',
+    ];
+
+    // Backtrack changes
+    if (state.backtrackHistory && state.backtrackHistory.length > 1) {
+      lines.push('• Paths shifted. New fissures opened.');
+      lines.push('• The mountain awakens where you walked.');
+    } else {
+      lines.push('• Nothing changed — you did not return.');
     }
-    y += 8;
-    text('GEAR CARRIED', x + 20, y, 16, PALETTE.dim, 'left', 'bold');
-    y += 24;
-    for (const id of GEAR_ORDER) {
-      const has = st.gear.has(id);
-      text(`${GEAR[id].glyph} ${GEAR[id].name}`, x + 20, y, 17, has ? PALETTE.gear : PALETTE.dim);
-      text(has ? 'carried' : 'not found', x + SIDE.width - 20, y, 16, has ? PALETTE.hpGood : PALETTE.dim, 'right');
+
+    lines.push('', 'Press Space or R for a new seed.');
+
+    for (const line of lines) {
+      const color = line.startsWith('•') ? ACCENT_COLOR : (line.startsWith('Seed') || line.startsWith('Quest') || line.startsWith('Turns') || line.startsWith('Gear') ? TEXT_COLOR : MUTED_COLOR);
+      const weight = line.startsWith('Seed') || line.startsWith('Quest') || line.startsWith('Turns') || line.startsWith('Gear') ? 'bold' : '';
+      text(line, overlayX + overlayW / 2, y, line ? 16 : 10, color, 'center', weight);
       y += 24;
     }
-    y += 8;
-    text('PASS NOW vs BEFORE (BACKTRACK)', x + 20, y, 16, PALETTE.dim, 'left', 'bold');
-    y += 24;
-    const changed = world.changedPassLines();
-    const shown = changed.length ? changed.slice(0, 4) : ['Nothing changed yet — fell a pine, drive off a warden.'];
-    for (const line of shown) {
-      for (const part of wrap(line, 48)) {
-        text(part, x + 20, y, 16, PALETTE.text);
-        y += 21;
-      }
-    }
-    text(ART_CREDIT, x + 20, 512, 14, PALETTE.dim);
   }
 
-  function drawLog(world) {
-    const st = world.state;
-    const x = 28;
-    let y = 560;
-    panel(x, y, 640, 132);
-    y += 14;
-    text('LOG', x + 18, y, 15, PALETTE.dim, 'left', 'bold');
-    y += 24;
-    const lines = st.encounter ? st.encounter.log.slice(-4) : wrap(st.lastAction, 62).slice(-3);
-    for (const line of lines) {
-      for (const part of wrap(line, 62)) {
-        text(part, x + 18, y, 17, PALETTE.text);
-        y += 22;
-      }
-    }
-  }
+  function draw(state, screen, best, playerBlink) {
+    state.playerBlink = playerBlink;
 
-  function drawEncounter(world) {
-    const st = world.state;
-    const enc = st.encounter;
-    if (!enc) return;
-    const w = enc.warden;
-    const x = SIDE.x;
-    let y = 552;
-    panel(x, y, SIDE.width, 140);
-    y += 14;
-    text(`${w.glyph} ${w.name} — ${w.hp} HP`, x + 20, y, 20, MONSTER_COLORS[w.kind] || PALETTE.text, 'left', 'bold');
-    text(`YOU ${st.player.hp}/${st.player.maxHp} HP`, x + SIDE.width - 20, y, 18, PALETTE.hpGood, 'right', 'bold');
-    y += 28;
-    const strike = 1 + (st.gear.has('axe') ? GEAR.axe.weapon : 0) + (st.gear.has('spear') ? GEAR.spear.weapon : 0) + (st.gear.has('spear') && !enc.firstStrikeUsed ? GEAR.spear.firstStrike : 0);
-    const opts = [
-      `1 STRIKE (${strike} dmg)`,
-      st.gear.has('rope') ? '2 SIDESTEP (sure)' : '2 SIDESTEP (55%)',
-      st.gear.has('flare') && !st.flareUsed ? '3 FLARE (scares it)' : st.gear.has('flare') ? '3 FLARE (spent)' : '3 FLARE (none carried)',
-      w.kind === 'beast' ? '4 FLEE (blocked)' : '4 FLEE (70%)',
-    ];
-    opts.forEach((opt, i) => {
-      text(opt, x + 20 + (i % 2) * 270, y + Math.floor(i / 2) * 28, 17, PALETTE.accent, 'left', 'bold');
-    });
-    y += 62;
-    text(enc.log[enc.log.length - 1] || '', x + 20, y, 16, PALETTE.muted);
-  }
-
-  function drawTitle(world, best) {
-    ctx.fillStyle = PALETTE.backdrop;
-    ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-    let y = 176;
-    text('WHEN THE MOUNTAIN CALLS', VIEW.width / 2, y, 44, PALETTE.text, 'center', 'bold');
-    y += 64;
-    text('THE ASCII ROGUELIKE — NINE REGIONS, ONE SEED, ONE QUEST', VIEW.width / 2, y, 20, PALETTE.accent, 'center');
-    y += 56;
-    const lines = [
-      'You are @. Walk the pass region by region (1 to 9).',
-      'Each seed sets one quest: recover a relic, break a curse,',
-      'or drive out the Beast. Gear gates the danger home.',
-      'Read the cairn clue (?), carry the right gear, come back changed.',
-      '',
-      `Seed ${world.state.seed} — quest: ${world.state.quest.title}.`,
-      best > 0 ? `Best run so far: ${best} turns home.` : 'No run home yet. The mountain is waiting.',
-      '',
-      'Arrows / WASD move · E use · . wait · 1-4 in an encounter · Space start',
-    ];
-    for (const line of lines) {
-      text(line, VIEW.width / 2, y, 20, PALETTE.muted, 'center');
-      y += 28;
-    }
-    text('Press Space or click to set out', VIEW.width / 2, y + 18, 24, PALETTE.accent, 'center', 'bold');
-    text(ART_CREDIT, VIEW.width / 2, VIEW.height - 44, 15, PALETTE.dim, 'center');
-  }
-
-  function drawOver(world) {
-    const st = world.state;
-    ctx.fillStyle = 'rgba(8,11,16,0.72)';
-    ctx.fillRect(SIDE.x - 330, 120, 900, 470);
-    ctx.strokeStyle = PALETTE.panelLine;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(SIDE.x - 329, 121, 898, 468);
-    let y = 166;
-    const title = st.won ? 'QUEST COMPLETE' : 'DEATH ENDS THE RUN';
-    text(title, VIEW.width / 2, y, 38, st.won ? PALETTE.hpGood : PALETTE.hpBad, 'center', 'bold');
-    y += 58;
-    for (const line of world.outcomeLines()) {
-      for (const part of wrap(line, 72)) {
-        text(part, VIEW.width / 2, y, 20, PALETTE.text, 'center');
-        y += 26;
-      }
-    }
-    text('Press Space for a new seed', VIEW.width / 2, y + 10, 22, PALETTE.accent, 'center', 'bold');
-  }
-
-  function draw(world, screen, best) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = PALETTE.backdrop;
+    ctx.fillStyle = BG_COLOR;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
+    ctx.setTransform(viewScale, 0, 0, viewScale, viewX, viewY);
+
     if (screen === SCREEN_TITLE) {
-      drawTitle(world, best);
+      drawTitle(state, best);
       return;
     }
-    drawMap(world);
-    drawHud(world);
-    drawSidebar(world);
-    drawLog(world);
-    if (world.state.encounter) drawEncounter(world);
-    if (screen === SCREEN_OVER) drawOver(world);
+
+    drawMap(state);
+    drawHud(state);
+    drawLog(state);
+
+    if (screen === SCREEN_ENCOUNTER) {
+      drawEncounter(state);
+    }
+
+    if (screen === SCREEN_OVER || screen === SCREEN_WIN) {
+      drawOver(state, screen === SCREEN_WIN);
+    }
   }
 
   resize();

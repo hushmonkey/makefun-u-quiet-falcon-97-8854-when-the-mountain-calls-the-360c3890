@@ -1,15 +1,13 @@
-// Boot, seed choice, turn handling and the frame loop. main.ts is the harness entrypoint the
-// bundle looks for; this module owns the run and hands the world to render.js every frame.
-// A seed can be given as ?seed=42 (or ?seed=ridge) and a screenshot staged with ?shot=.
-// The shots use the fixed seed 1861 (quest: Break the Hollow Curse needs the Storm Lantern).
+// Main game entry point: boot, seed handling, turn loop, frame rendering
+
 import { BEST_KEY } from './config.js';
-import { createInput, ACTION } from './input.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { createWorld } from './world.js';
-import { hashSeed } from './random.js';
+import { createInput, ACTION_MOVE, ACTION_WAIT, ACTION_CONFIRM, ACTION_MENU_UP, ACTION_MENU_DOWN, ACTION_RESTART } from './input.js';
+import { createRenderer, SCREEN_TITLE, SCREEN_PLAY, SCREEN_ENCOUNTER, SCREEN_OVER, SCREEN_WIN } from './render.js';
+import { createWorld, resetWorld, stepWorld, getCurrentEncounter } from './world.js';
+import { createRandom, hashSeed } from './random.js';
 import { stageShot } from './shots.js';
 
-const params = new URLSearchParams(location.search);
+const params = new URLSearchParams(window.location.search);
 const seedParam = params.get('seed');
 const shotParam = params.get('shot');
 const SHOT_SEED = 1861;
@@ -45,66 +43,93 @@ let world;
 let screen;
 
 function newRun(seed) {
-  world = createWorld(seed);
+  world = createWorld(seedFrom(seed), seed);
   screen = SCREEN_TITLE;
   if (shotParam) {
-    screen = shotParam === 'end' ? SCREEN_OVER : SCREEN_PLAY;
-    stageShot(world, shotParam);
+    screen = shotParam === 'end' ? SCREEN_WIN : SCREEN_PLAY;
+    stageShot(shotParam, world);
   }
 }
 
 function handleActions(actions) {
-  const st = world.state;
+  if (!world) return;
 
+  // Decode direction from actions (bits 4-7)
+  let dir = 0;
+  if (actions & ACTION_MOVE) {
+    dir = (actions >> 4) & 0xF;
+  }
+
+  const isConfirm = !!(actions & ACTION_CONFIRM);
+  const isWait = !!(actions & ACTION_WAIT);
+  const isRestart = !!(actions & ACTION_RESTART);
+
+  // Title screen
   if (screen === SCREEN_TITLE) {
-    if (actions & ACTION.CONFIRM) screen = SCREEN_PLAY;
-    return;
-  }
-  if (screen === SCREEN_OVER) {
-    if (actions & ACTION.CONFIRM) newRun(seedFrom(params.get('seed')));
-    return;
-  }
-
-  if (st.encounter) {
-    if (actions & ACTION.OPT1) world.encounterAction('strike');
-    else if (actions & ACTION.OPT2) world.encounterAction('sidestep');
-    else if (actions & ACTION.OPT3) world.encounterAction('flare');
-    else if (actions & ACTION.OPT4) world.encounterAction('flee');
-    if (world.state.won || world.state.dead) {
-      screen = SCREEN_OVER;
-      if (world.state.won) saveBest(world.state.turns);
+    if (isConfirm || isWait) {
+      screen = SCREEN_PLAY;
     }
     return;
   }
 
-  let moved = false;
-  if (actions & ACTION.NORTH) { world.move(0, -1); moved = true; }
-  else if (actions & ACTION.SOUTH) { world.move(0, 1); moved = true; }
-  else if (actions & ACTION.WEST) { world.move(-1, 0); moved = true; }
-  else if (actions & ACTION.EAST) { world.move(1, 0); moved = true; }
-  else if (actions & ACTION.WAIT) { world.move(0, 0); moved = true; }
-  if ((actions & ACTION.USE) && !moved) world.interact();
-  if (actions & ACTION.CONFIRM) newRun(seedFrom(params.get('seed')));
+  // Game over / win screens
+  if (screen === SCREEN_OVER || screen === SCREEN_WIN) {
+    if (isConfirm || isRestart) {
+      newRun(seedFrom(params.get('seed')));
+    }
+    return;
+  }
 
-  if (world.state.won || world.state.dead) {
-    screen = SCREEN_OVER;
-    if (world.state.won) saveBest(world.state.turns);
+  // Encounter screen
+  if (screen === SCREEN_ENCOUNTER) {
+    if (actions & ACTION_MENU_UP) {
+      // Handled in world step
+    } else if (actions & ACTION_MENU_DOWN) {
+      // Handled in world step
+    } else if (isConfirm) {
+      // Confirm choice
+    }
+    // The world handles the actual encounter logic
+    stepWorld(world, dir === 0 ? (isConfirm ? 5 : 0) : dir, false);
+    return;
+  }
+
+  // Play screen - movement
+  if (screen === SCREEN_PLAY) {
+    if (isRestart) {
+      newRun(seedFrom(params.get('seed')));
+      return;
+    }
+    stepWorld(world, dir, false);
+    return;
   }
 }
+
+let lastBlink = 0;
+let playerBlink = true;
 
 newRun(shotParam ? SHOT_SEED : seedFrom(seedParam));
 
 function frame() {
-  handleActions(input.takeActions());
-  renderer.draw(world, screen, bestTurns());
+  const actions = input.takeActions();
+  handleActions(actions);
+
+  // Player blink animation
+  const now = performance.now();
+  if (now - lastBlink > 500) {
+    playerBlink = !playerBlink;
+    lastBlink = now;
+  }
+
+  renderer.draw(world, screen, bestTurns(), playerBlink);
   requestAnimationFrame(frame);
 }
 
-// Shot mode (the kit screenshot harness): stage once, paint twice, then signal ready.
+// Shot mode for dossier screenshots
 if (shotParam) {
   let painted = 0;
   const paint = () => {
-    renderer.draw(world, screen, bestTurns());
+    renderer.draw(world, screen, bestTurns(), true);
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -114,5 +139,5 @@ if (shotParam) {
   requestAnimationFrame(frame);
 }
 
-// A hook for the screenshot script and for anyone curious in the console: the live world.
+// Debug hook
 window.__mountain = () => ({ world, screen });

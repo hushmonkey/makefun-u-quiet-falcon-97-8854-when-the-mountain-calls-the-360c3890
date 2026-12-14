@@ -1,0 +1,13 @@
+{
+  "name": "when-the-mountain-calls",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "When the Mountain Calls - ASCII Roguelike",
+  "main": "main.ts",
+  "scripts": {
+    "build": "mkdir -p out && MAKEFUN_OUTPUT_DIR=out node --experimental-strip-types main.ts",
+    "serve": "node serve.ts"
+  },
+  "keywords": ["roguelike", "ascii", "game", "makefun"],
+  "license": "MIT"
+}

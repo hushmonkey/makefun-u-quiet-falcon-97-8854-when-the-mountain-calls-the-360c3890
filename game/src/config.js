@@ -1,79 +1,105 @@
-// Every tuning number, glyph and colour in one place. The canvas is a fixed 1280x720 logical
-// area; the renderer scales it to the window, so no rule below depends on the screen size.
+// Game configuration constants
 
-export const VIEW = { width: 1280, height: 720 };
+/** Canvas and rendering */
+export const CELL_W = 12;
+export const CELL_H = 20;
+export const MAP_W = 80;
+export const MAP_H = 40;
+export const HUD_H = 6;
 
-/** The tile map drawn for the current region: 16 by 11 tiles, 40 px cells, origin at (28, 96). */
-export const MAP = { width: 16, height: 11, cell: 40, ox: 28, oy: 96 };
+/** Game rules */
+export const MAX_HP = 10;
+export const START_HP = 10;
+export const REGIONS = 9;
+export const MIN_REGION_SIZE = 8;
+export const MAX_REGION_SIZE = 15;
 
-export const SIDE = { x: 700, width: 552 };
+/** Quest types */
+export const QUEST_TYPES = Object.freeze(['relic', 'curse', 'beast']);
 
-export const PLAYER = { maxHp: 12 };
+/** Gear types */
+export const GEAR_TYPES = Object.freeze(['lantern', 'rope', 'boots', 'cloak', 'pickaxe', 'compass']);
 
-/** The one quest each seed sets, chosen by seed % 3. questGear is the gear that gates its danger. */
-export const QUESTS = [
-  { id: 'relic', title: "Recover the Sun Relic", goalVerb: 'take the Sun Relic', questGear: 'crampons' },
-  { id: 'curse', title: 'Break the Hollow Curse', goalVerb: 'break the curse stone', questGear: 'lantern' },
-  { id: 'beast', title: 'Drive Out the Beast', goalVerb: 'drive out the Beast', questGear: 'axe' },
-];
+/** Encounter choices */
+export const ENCOUNTER_CHOICES = Object.freeze(['fight', 'flee', 'parley', 'sneak']);
 
-/** Gear found in the pass. weapon adds strike damage; boots/crampons cancel a hazard; the lantern lights a dark region. */
-export const GEAR = {
-  axe:      { name: 'Iron Axe',      glyph: 'A', weapon: 3, desc: 'Strikes hit +3. Chops the fallen pine at the den.' },
-  spear:    { name: 'Long Spear',    glyph: 'S', weapon: 2, firstStrike: 2, desc: 'Strikes hit +2, +2 more on your first blow.' },
-  boots:    { name: 'Rain Boots',    glyph: 'B', desc: 'River tiles stop hurting you.' },
-  crampons: { name: 'Crampons',      glyph: 'C', desc: 'Scree stops hurting you. The relic shrine needs these.' },
-  lantern:  { name: 'Storm Lantern', glyph: 'L', desc: 'Lights the dark hollow. The curse stone needs this light.' },
-  flare:    { name: 'Signal Flare',  glyph: 'F', desc: 'One use: scares wolves and ravens in an encounter.' },
-  rope:     { name: 'Climbing Rope', glyph: 'R', desc: 'Side-stepping in an encounter never fails.' },
-};
-export const GEAR_ORDER = ['axe', 'spear', 'boots', 'crampons', 'lantern', 'flare', 'rope'];
+/** Screens */
+export const SCREEN_TITLE = 'title';
+export const SCREEN_PLAY = 'play';
+export const SCREEN_ENCOUNTER = 'encounter';
+export const SCREEN_OVER = 'over';
+export const SCREEN_WIN = 'win';
 
-/** Ordinary dangers of the pass, plus the Beast that guards one quest. */
-export const MONSTERS = {
-  wolf:  { name: 'Pass Wolf', glyph: 'w', hp: 6,  dmg: 2, intent: 'lunges' },
-  raven: { name: 'Scree Raven', glyph: 'r', hp: 4, dmg: 1, intent: 'dart-dives' },
-  yak:   { name: 'Stone Yak', glyph: 'y', hp: 11, dmg: 3, intent: 'charges' },
-  beast: { name: 'The Beast', glyph: 'B', hp: 18, dmg: 4, intent: 'mauls' },
-};
+/** Directions */
+export const DIRS = Object.freeze([
+  [-1, -1], [0, -1], [1, -1],
+  [-1,  0],         [1,  0],
+  [-1,  1], [0,  1], [1,  1],
+]);
 
-export const REGION_NAMES = [
-  'Emberfoot', 'Pine Hollow', 'Mirror Ford',
-  'Scree Stairs', 'Lantern Bog', 'Raven Roost',
-  'High Shelf', 'The Hollow', 'Summit Den',
-];
+/** Tile characters */
+export const TILES = Object.freeze({
+  wall: '#',
+  floor: '.',
+  path: '≈',
+  player: '@',
+  gear: '◇',
+  clue: '?',
+  objective: '★',
+  beast: '▲',
+  cursed: '☠',
+  relic: '◈',
+  entrance: '◀',
+  exit: '▶',
+  changed: '~',
+  danger: '⚡',
+  safe: '☐',
+});
 
-export const PALETTE = {
-  backdrop: '#0d1117',
-  panel: '#171e28',
-  panelLine: '#2e3a4a',
-  text: '#e8eef4',
-  muted: '#8fa3b8',
-  dim: '#54657a',
-  floor: '#93a7b8',
-  path: '#d8c493',
-  tree: '#5fce7a',
-  blossom: '#f2a7c3',
-  rock: '#7d8ea3',
-  river: '#5cb8f5',
-  scree: '#c9a86a',
-  exit: '#ffd75e',
-  gear: '#ffb84d',
-  clue: '#6ee7e0',
-  goal: '#ff7ad9',
-  start: '#9be15d',
-  player: '#ffffff',
-  hpGood: '#7bd88a',
-  hpBad: '#f26d6d',
-  wolf: '#e8b4b8',
-  raven: '#b8c7e8',
-  yak: '#d8b48a',
-  beast: '#ff8a5e',
-  accent: '#ffd75e',
-};
+/** Region names */
+export const REGION_NAMES = Object.freeze([
+  'Foothills', 'Whispering Pines', 'Echo Ridge', 'Frost Cleft',
+  'Shadow Gulch', 'Stone Heart', 'Veiled Summit', 'Ancient Pass', 'Mountain Crown'
+]);
 
-/** Where the best run is kept between visits (this browser only). */
-export const BEST_KEY = 'mountain-calls.best';
+/** Quest descriptions */
+export const QUEST_DESC = Object.freeze({
+  relic: 'Recover the Star Relic',
+  curse: 'Break the Ancient Curse',
+  beast: 'Drive Out the Mountain Beast',
+});
 
-/** Art credit, shown in the game itself where its screenshots can show it (title, sidebar foot). */
-export const ART_CREDIT = 'Glyphs & monster portraits: original ASCII by the author, CC0. No itch.io pack used.';
+/** Gear descriptions */
+export const GEAR_DESC = Object.freeze({
+  lantern: 'Lantern — reveals hidden paths',
+  rope: 'Climbing Rope — cross vertical shafts',
+  boots: 'Iron Boots — traverse unstable ground',
+  cloak: 'Shadow Cloak — evade beast awareness',
+  pickaxe: 'Mining Pick — break through walls',
+  compass: 'True Compass — never lose your way',
+});
+
+/** Encounter templates */
+export const ENCOUNTERS = Object.freeze({
+  relic: Object.freeze([
+    { text: 'A glimmering shard blocks your path. The air hums with power.', danger: 3, clueHint: 'The relic pulses toward the summit.' },
+    { text: 'Ancient wards flare as you approach the relic\'s resting place.', danger: 4, clueHint: 'Wards weaken where the curse took hold.' },
+  ]),
+  curse: Object.freeze([
+    { text: 'The ground bleeds shadow. A cursed sigil pulses beneath your feet.', danger: 4, clueHint: 'The curse originates from the beast\'s lair.' },
+    { text: 'Whispers rise from cracked stone. The curse fights to remain.', danger: 3, clueHint: 'Three anchors bind the curse to this pass.' },
+  ]),
+  beast: Object.freeze([
+    { text: 'A massive shape shifts in the darkness. The beast stirs.', danger: 5, clueHint: 'The beast fears the lantern\'s true light.' },
+    { text: 'Clawed prints lead deeper. The beast hunts even now.', danger: 4, clueHint: 'Its den lies where the pass folds back on itself.' },
+  ]),
+});
+
+/** Backtrack changes */
+export const BACKTRACK_CHANGES = Object.freeze([
+  'The path you came from has collapsed. A new fissure opens elsewhere.',
+  'Stones have shifted. What was wall is now passage.',
+  'The air grows colder. Frost patterns trace new routes.',
+  'Echoes return distorted. The pass remembers your passing.',
+  'Veins of crystal glow where you stepped. The mountain awakens.',
+]);
