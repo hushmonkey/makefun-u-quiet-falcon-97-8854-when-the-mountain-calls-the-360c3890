@@ -1,366 +1,419 @@
-// ASCII rendering on canvas
+// ASCII Renderer for When the Mountain Calls
+import { FIELD, COLORS, TILE, SCREEN, REGION_NAMES, REGIONS, CREDITS } from './config.js';
 
-import { MAP_W, MAP_H, TILES, SCREEN_TITLE, SCREEN_PLAY, SCREEN_ENCOUNTER, SCREEN_OVER, SCREEN_WIN, REGION_NAMES, QUEST_DESC, GEAR_DESC } from './config.js';
+const MAP_W = FIELD.width;
+const MAP_H = FIELD.height;
 
-const MONO = '"JetBrains Mono", "Fira Code", "Consolas", monospace';
-const CELL_W = 10;
-const CELL_H = 18;
-const MAP_OFFSET_X = 20;
-const MAP_OFFSET_Y = 60;
-const LOG_MAX_LINES = 10;
+const VIEW_W = 78; // Visible width
+const VIEW_H = 40; // Visible height
 
-const TILE_COLORS = {
-  [TILES.wall]: '#5a6a7a',
-  [TILES.floor]: '#8a9ab8',
-  [TILES.path]: '#c8b48a',
-  [TILES.player]: '#ffffff',
-  [TILES.gear]: '#ffb84d',
-  [TILES.clue]: '#6ee7e0',
-  [TILES.objective]: '#ff7ad9',
-  [TILES.beast]: '#ff8a5e',
-  [TILES.cursed]: '#f26d6d',
-  [TILES.relic]: '#ffd75e',
-  [TILES.entrance]: '#9be15d',
-  [TILES.exit]: '#ffd75e',
-  [TILES.changed]: '#a8c8e8',
-  [TILES.danger]: '#ff6b6b',
-  [TILES.safe]: '#7bd88a',
-};
-
-const DEFAULT_COLOR = '#c8c8d0';
-const HP_GOOD = '#7bd88a';
-const HP_BAD = '#f26d6d';
-const TEXT_COLOR = '#e8eef4';
-const MUTED_COLOR = '#8fa3b8';
-const DIM_COLOR = '#54657a';
-const ACCENT_COLOR = '#ffd75e';
-const BG_COLOR = '#0a0a0f';
-const PANEL_COLOR = '#171e28';
-const PANEL_LINE = '#2e3a4a';
-
-function wrap(text, width, ctx) {
-  const words = String(text).split(/\s+/).filter(Boolean);
-  const lines = [];
-  let line = '';
-  for (const word of words) {
-    const testLine = line ? `${line} ${word}` : word;
-    if (ctx.measureText(testLine).width > width) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = testLine;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
-}
+// Font sizes
+const TILE_SIZE = 14;
+const UI_FONT_SIZE = 13;
+const TITLE_FONT_SIZE = 28;
+const PANEL_FONT_SIZE = 14;
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
   let viewScale = 1;
   let viewX = 0;
   let viewY = 0;
+  let charW = 0;
+  let charH = 0;
+
+  const fonts = new Map();
 
   function resize() {
     const ratio = window.devicePixelRatio || 1;
-    const w = Math.round(window.innerWidth * ratio);
-    const h = Math.round(window.innerHeight * ratio);
-    canvas.width = w;
-    canvas.height = h;
+    const width = Math.round(window.innerWidth * ratio);
+    const height = Math.round(window.innerHeight * ratio);
+    canvas.width = width;
+    canvas.height = height;
 
-    const mapWidth = MAP_W * CELL_W;
-    const mapHeight = MAP_H * CELL_H;
-    viewScale = Math.min(w / (mapWidth + 40), h / (mapHeight + 120));
-    viewX = (w - (mapWidth + 40) * viewScale) / 2;
-    viewY = (h - (mapHeight + 120) * viewScale) / 2;
+    // Calculate optimal tile size to fit the view
+    const maxTileW = width / VIEW_W;
+    const maxTileH = height / VIEW_H;
+    const tileSize = Math.floor(Math.min(maxTileW, maxTileH));
+    viewScale = Math.max(1, tileSize / TILE_SIZE);
+
+    charW = TILE_SIZE * viewScale;
+    charH = TILE_SIZE * viewScale * 1.2; // Slightly taller for readability
+
+    viewX = (width - VIEW_W * charW) / 2;
+    viewY = (height - VIEW_H * charH) / 2;
   }
 
-  function text(value, x, y, size, color, align = 'left', weight = '') {
-    ctx.font = `${weight} ${size}px ${MONO}`;
+  function getFont(size, weight = '400') {
+    const key = `${size}_${weight}`;
+    if (!fonts.has(key)) {
+      fonts.set(key, `${weight} ${size}px 'JetBrains Mono', 'Fira Code', 'Consolas', monospace`);
+    }
+    return fonts.get(key);
+  }
+
+  function drawText(text, x, y, size = UI_FONT_SIZE, color = COLORS.text, align = 'left', baseline = 'top', weight = '400') {
+    ctx.font = getFont(size, weight);
     ctx.fillStyle = color;
     ctx.textAlign = align;
-    ctx.textBaseline = 'top';
-    ctx.fillText(value, x, y);
+    ctx.textBaseline = baseline;
+    ctx.fillText(text, x, y);
   }
 
-  function panel(x, y, w, h) {
-    ctx.fillStyle = PANEL_COLOR;
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = PANEL_LINE;
+  function drawTile(ch, x, y, color = COLORS.text, bg = null) {
+    const px = viewX + x * charW;
+    const py = viewY + y * charH;
+    if (bg) {
+      ctx.fillStyle = bg;
+      ctx.fillRect(px, py, charW, charH);
+    }
+    drawText(ch, px, py, TILE_SIZE, color);
+  }
+
+  function drawRect(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(viewX + x * charW, viewY + y * charH, w * charW, h * charH);
+  }
+
+  function drawPanel(x, y, w, h, title, lines, prompt = '') {
+    const px = viewX + x * charW;
+    const py = viewY + y * charH;
+    const pw = w * charW;
+    const ph = h * charH;
+
+    // Background
+    ctx.fillStyle = COLORS.panel;
+    ctx.fillRect(px, py, pw, ph);
+    // Border
+    ctx.strokeStyle = COLORS.panelBorder;
     ctx.lineWidth = 2;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-  }
+    ctx.strokeRect(px, py, pw, ph);
 
-  function drawTile(ch, x, y, isPlayer = false, playerBlink = false) {
-    const px = MAP_OFFSET_X + x * CELL_W;
-    const py = MAP_OFFSET_Y + y * CELL_H;
-    const color = TILE_COLORS[ch] || DEFAULT_COLOR;
+    // Title
+    drawText(title, px + pw / 2, py + 30, PANEL_FONT_SIZE + 2, COLORS.text, 'center', 'top', '700');
 
-    if (isPlayer) {
-      // Blinking effect
-      if (!playerBlink) {
-        ctx.fillStyle = 'rgba(255,255,255,0.3)';
-        ctx.beginPath();
-        ctx.arc(px + CELL_W / 2, py + CELL_H / 2, Math.max(CELL_W, CELL_H) / 2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      text('@', px + CELL_W / 2, py, CELL_H, '#ffffff', 'center', 'bold');
-      return;
+    // Lines
+    for (let i = 0; i < lines.length; i++) {
+      drawText(lines[i], px + pw / 2, py + 55 + i * (PANEL_FONT_SIZE + 4), PANEL_FONT_SIZE, COLORS.muted, 'center', 'top');
     }
 
-    text(ch, px + CELL_W / 2, py, CELL_H, color, 'center');
+    // Prompt
+    if (prompt) {
+      drawText(prompt, px + pw / 2, py + ph - 30, PANEL_FONT_SIZE, COLORS.gear, 'center', 'bottom');
+    }
+  }
+
+  function getVisibleBounds(state) {
+    const { player } = state;
+    let minX = Math.max(0, player.x - Math.floor(VIEW_W / 2));
+    let maxX = Math.min(MAP_W, minX + VIEW_W);
+    if (maxX - minX < VIEW_W) {
+      minX = Math.max(0, maxX - VIEW_W);
+    }
+    let minY = Math.max(0, player.y - Math.floor(VIEW_H / 2));
+    let maxY = Math.min(MAP_H, minY + VIEW_H);
+    if (maxY - minY < VIEW_H) {
+      minY = Math.max(0, maxY - VIEW_H);
+    }
+    return { minX, maxX, minY, maxY };
   }
 
   function drawMap(state) {
-    const mapWidth = MAP_W * CELL_W;
-    const mapHeight = MAP_H * CELL_H;
+    const { currentMap, currentTheme, player, currentEntities } = state;
+    const { minX, maxX, minY, maxY } = getVisibleBounds(state);
 
-    // Background
-    ctx.fillStyle = BG_COLOR;
-    ctx.fillRect(MAP_OFFSET_X - 10, MAP_OFFSET_Y - 10, mapWidth + 20, mapHeight + 20);
+    // Draw background
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(viewX, viewY, VIEW_W * charW, VIEW_H * charH);
 
-    // Draw tiles
-    for (let y = 0; y < MAP_H; y++) {
-      for (let x = 0; x < MAP_W; x++) {
-        const ch = state.grid[y][x];
-        const isPlayer = x === state.player.x && y === state.player.y;
-        drawTile(ch, x, y, isPlayer, state.playerBlink);
+    // Draw map tiles
+    for (let y = minY; y < maxY; y++) {
+      for (let x = minX; x < maxX; x++) {
+        const tile = currentMap[y][x];
+        const vx = x - minX;
+        const vy = y - minY;
+
+        if (tile === TILE.WALL) {
+          drawTile(TILE.WALL, vx, vy, currentTheme.wall, currentTheme.floor);
+        } else if (tile === TILE.FLOOR || tile === TILE.PATH) {
+          drawTile(TILE.FLOOR, vx, vy, currentTheme.floor);
+        } else if (tile === TILE.STAIRS_DOWN) {
+          drawTile(TILE.STAIRS_DOWN, vx, vy, COLORS.gear, currentTheme.floor);
+        } else if (tile === TILE.STAIRS_UP) {
+          drawTile(TILE.STAIRS_UP, vx, vy, COLORS.gear, currentTheme.floor);
+        } else if (tile === TILE.ALTAR) {
+          drawTile(TILE.ALTAR, vx, vy, COLORS.altar, currentTheme.floor);
+        } else if (tile === TILE.DOOR) {
+          drawTile(TILE.DOOR, vx, vy, COLORS.gear, currentTheme.floor);
+        } else if (tile === TILE.SIGN) {
+          drawTile(TILE.SIGN, vx, vy, COLORS.sign, currentTheme.floor);
+        }
       }
     }
 
-    // Region border indicators
-    ctx.fillStyle = ACCENT_COLOR;
-    const currentRegion = state.currentRegion;
-    if (currentRegion >= 3) {
-      text('▲', MAP_OFFSET_X + mapWidth / 2, MAP_OFFSET_Y - 28, 20, ACCENT_COLOR, 'center', 'bold');
-    }
-    if (currentRegion < REGIONS - 1) {
-      text('▼', MAP_OFFSET_X + mapWidth / 2, MAP_OFFSET_Y + mapHeight + 8, 20, ACCENT_COLOR, 'center', 'bold');
-    }
-    if (currentRegion % 3 > 0) {
-      text('◀', MAP_OFFSET_X - 28, MAP_OFFSET_Y + mapHeight / 2, 20, ACCENT_COLOR, 'center', 'bold');
-    }
-    if (currentRegion % 3 < 2) {
-      text('▶', MAP_OFFSET_X + mapWidth + 18, MAP_OFFSET_Y + mapHeight / 2, 20, ACCENT_COLOR, 'center', 'bold');
-    }
-  }
-
-  function drawHud(state) {
-    const mapWidth = MAP_W * CELL_W;
-    let y = MAP_OFFSET_Y + MAP_H * CELL_H + 20;
-
-    // Top HUD bar
-    text('WHEN THE MOUNTAIN CALLS', MAP_OFFSET_X, y, 22, TEXT_COLOR, 'left', 'bold');
-    text(`Seed: ${state.seed}`, MAP_OFFSET_X + mapWidth - 20, y, 18, ACCENT_COLOR, 'right');
-    y += 28;
-
-    text(`Region ${state.currentRegion + 1}/${REGIONS} — ${REGION_NAMES[state.currentRegion]}`, MAP_OFFSET_X, y, 18, ACCENT_COLOR, 'left', 'bold');
-    y += 24;
-
-    text(`Quest: ${state.quest ? QUEST_DESC[state.quest.type] : '—'}`, MAP_OFFSET_X, y, 16, TEXT_COLOR);
-    y += 22;
-
-    if (state.quest && state.quest.clueText) {
-      text(`Clue: ${state.quest.trueClueFound ? state.quest.clueText : 'Seek the cairn in the foothills'}`, MAP_OFFSET_X, y, 14, state.quest.trueClueFound ? '#6ee7e0' : MUTED_COLOR);
-      y += 20;
-    }
-
-    // HP bar
-    const hpPercent = state.player.hp / state.player.maxHp;
-    const hpColor = hpPercent > 0.3 ? HP_GOOD : HP_BAD;
-    text(`HP: ${state.player.hp}/${state.player.maxHp}`, MAP_OFFSET_X, y, 16, hpColor, 'left', 'bold');
-    // HP visual bar
-    const barWidth = 100;
-    ctx.fillStyle = '#2a2a3a';
-    ctx.fillRect(MAP_OFFSET_X + 80, y + 2, barWidth, 12);
-    ctx.fillStyle = hpColor;
-    ctx.fillRect(MAP_OFFSET_X + 80, y + 2, barWidth * hpPercent, 12);
-    ctx.strokeStyle = PANEL_LINE;
-    ctx.strokeRect(MAP_OFFSET_X + 80, y + 2, barWidth, 12);
-
-    // Gear
-    const gearStr = state.gear.length > 0 ? state.gear.map(g => `◇ ${g}`).join('  ') : 'None';
-    text(`Gear: ${gearStr}`, MAP_OFFSET_X + 220, y, 14, TEXT_COLOR);
-
-    y += 24;
-
-    text('Arrows/WASD move · E/Enter/Space confirm · 1-4 choose · R restart', MAP_OFFSET_X, y, 13, DIM_COLOR);
-  }
-
-  function drawLog(state) {
-    const x = MAP_OFFSET_X;
-    const y = MAP_OFFSET_Y + MAP_H * CELL_H + 140;
-    const w = MAP_W * CELL_W;
-    const h = 120;
-
-    panel(x, y, w, h);
-
-    let lineY = y + 10;
-    text('LOG', x + 10, lineY, 14, DIM_COLOR, 'left', 'bold');
-    lineY += 20;
-
-    const lines = state.log.slice(-LOG_MAX_LINES);
-    for (let i = 0; i < lines.length; i++) {
-      const opacity = i === lines.length - 1 ? 1 : 0.7;
-      const color = i === lines.length - 1 ? TEXT_COLOR : MUTED_COLOR;
-      const wrapped = wrap(lines[i], w - 20, ctx);
-      for (const part of wrapped) {
-        ctx.fillStyle = color;
-        ctx.globalAlpha = opacity;
-        ctx.font = `13px ${MONO}`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(part, x + 10, lineY);
-        ctx.globalAlpha = 1;
-        lineY += 18;
-        if (lineY > y + h - 20) break;
+    // Draw entities (items, chests, enemies)
+    for (const entity of currentEntities) {
+      if (entity.hp <= 0) continue;
+      const vx = entity.x - minX;
+      const vy = entity.y - minY;
+      if (vx >= 0 && vx < VIEW_W && vy >= 0 && vy < VIEW_H) {
+        if (entity.type === 'enemy') {
+          drawTile(entity.glyph || TILE.ENEMY, vx, vy, entity.color || COLORS.enemy, currentTheme.floor);
+        } else if (entity.type === 'item') {
+          drawTile(entity.glyph || TILE.ITEM, vx, vy, entity.color || COLORS.item, currentTheme.floor);
+        } else if (entity.type === 'chest') {
+          drawTile(entity.opened ? TILE.FLOOR : TILE.CHEST, vx, vy, entity.opened ? currentTheme.floor : COLORS.chest, currentTheme.floor);
+        } else if (entity.type === 'sign') {
+          drawTile(TILE.SIGN, vx, vy, entity.read ? COLORS.muted : COLORS.sign, currentTheme.floor);
+        }
       }
-      if (lineY > y + h - 20) break;
+    }
+
+    // Draw player
+    const pvx = player.x - minX;
+    const pvy = player.y - minY;
+    if (pvx >= 0 && pvx < VIEW_W && pvy >= 0 && pvy < VIEW_H) {
+      drawTile(TILE.PLAYER, pvx, pvy, COLORS.player, currentTheme.floor);
+    }
+  }
+
+  function drawHUD(state) {
+    const { player, currentRegion, currentFloorIndex, quest, returning } = state;
+
+    // Top bar
+    const topY = viewY - 28;
+    if (topY > 0) {
+      // Region info
+      drawText(`Seed: ${state.seed}`, viewX, topY, UI_FONT_SIZE - 1, COLORS.muted);
+      drawText(`Region ${currentRegion.index + 1}/${REGIONS}: ${currentRegion.name}`, viewX + 200, topY, UI_FONT_SIZE - 1, COLORS.quest);
+      drawText(`Floor ${currentFloorIndex + 1}/${currentRegion.floorCount}`, viewX + 550, topY, UI_FONT_SIZE - 1, COLORS.muted);
+
+      // Quest
+      if (quest) {
+        drawText(`Quest: ${quest.name}`, viewX, topY - 20, UI_FONT_SIZE - 1, COLORS.quest);
+      }
+
+      // Return indicator
+      if (returning) {
+        drawText('↓ RETURN JOURNEY ↓', viewX + 600, topY, UI_FONT_SIZE, COLORS.danger, 'left', 'top', '700');
+      }
+    }
+
+    // Bottom stats bar
+    const bottomY = viewY + VIEW_H * charH + 10;
+    const hpPct = player.hp / player.maxHp;
+    const mpPct = player.mp / player.maxMp;
+
+    // HP Bar
+    drawText(`HP: ${player.hp}/${player.maxHp}`, viewX, bottomY, UI_FONT_SIZE, COLORS.hp);
+    drawRect(80, VIEW_H + 1, Math.floor(20 * hpPct), 1, COLORS.hp);
+    drawRect(80, VIEW_H + 1, 20, 1, COLORS.panelBorder);
+
+    // MP Bar
+    drawText(`MP: ${player.mp}/${player.maxMp}`, viewX + 250, bottomY, UI_FONT_SIZE, COLORS.mp);
+    drawRect(330, VIEW_H + 1, Math.floor(20 * mpPct), 1, COLORS.mp);
+    drawRect(330, VIEW_H + 1, 20, 1, COLORS.panelBorder);
+
+    // Stats
+    drawText(`ATK: ${player.atk}  DEF: ${player.def}  LVL: ${player.level}  XP: ${player.xp}/${player.level * 50}`, viewX + 500, bottomY, UI_FONT_SIZE - 1, COLORS.text);
+    drawText(`Gold: ${player.gold}  Kills: ${player.kills}`, viewX + 900, bottomY, UI_FONT_SIZE - 1, COLORS.gear);
+  }
+
+  function drawMessages(state) {
+    const { messageLog } = state;
+    const startY = viewY + VIEW_H * charH + 35;
+    for (let i = 0; i < Math.min(4, messageLog.length); i++) {
+      drawText(messageLog[i], viewX, startY + i * (UI_FONT_SIZE + 2), UI_FONT_SIZE - 1, COLORS.muted);
+    }
+  }
+
+  function drawGear(state) {
+    const { gear } = state;
+    const startX = viewX + VIEW_W * charW - 200;
+    const startY = viewY;
+
+    drawText('GEAR', startX, startY, UI_FONT_SIZE, COLORS.gear, 'right', 'top', '700');
+
+    const slots = ['weapon', 'armor', 'accessory'];
+    const slotNames = ['Weapon', 'Armor', 'Acc.'];
+    for (let i = 0; i < slots.length; i++) {
+      const item = gear[slots[i]];
+      const y = startY + 25 + i * 22;
+      drawText(slotNames[i] + ':', startX - 180, y, UI_FONT_SIZE - 1, COLORS.muted, 'right');
+      if (item) {
+        drawText(item.name, startX, y, UI_FONT_SIZE - 1, item.color || COLORS.gear, 'right');
+      } else {
+        drawText('(empty)', startX, y, UI_FONT_SIZE - 1, COLORS.muted, 'right');
+      }
     }
   }
 
   function drawEncounter(state) {
-    if (!state.encounter) return;
-
-    const x = MAP_OFFSET_X;
-    const mapWidth = MAP_W * CELL_W;
-    const y = MAP_OFFSET_Y + MAP_H * CELL_H + 280;
-    const w = mapWidth;
-    const h = 140;
-
-    panel(x, y, w, h);
-
-    let lineY = y + 10;
-    const enc = state.encounter;
-    text(`⚔ ENCOUNTER — Danger: ${enc.danger}/5`, x + 10, lineY, 16, ACCENT_COLOR, 'left', 'bold');
-    lineY += 22;
-
-    const wrapped = wrap(enc.text, w - 20, ctx);
-    for (const part of wrapped) {
-      text(part, x + 10, lineY, 14, TEXT_COLOR);
-      lineY += 20;
-    }
-
-    lineY += 8;
-    text('Choose your action:', x + 10, lineY, 14, DIM_COLOR, 'left', 'bold');
-    lineY += 22;
-
-    const choices = ['fight', 'flee', 'parley', 'sneak'];
-    for (let i = 0; i < choices.length; i++) {
-      const choice = choices[i];
-      const prefix = i === state.encounterChoice ? '► ' : '  ';
-      const key = `${i + 1}. `;
-      const color = i === state.encounterChoice ? ACCENT_COLOR : TEXT_COLOR;
-      text(`${prefix}${key}${choice.toUpperCase()}`, x + 20, lineY, 15, color);
-      lineY += 20;
-    }
-  }
-
-  function drawTitle(state, best) {
-    ctx.fillStyle = BG_COLOR;
-    ctx.fillRect(0, 0, canvas.width / viewScale, canvas.height / viewScale);
-
-    let y = 120;
-    text('WHEN THE MOUNTAIN CALLS', canvas.width / viewScale / 2, y, 48, TEXT_COLOR, 'center', 'bold');
-    y += 70;
-
-    text('THE ASCII ROGUELIKE', canvas.width / viewScale / 2, y, 28, ACCENT_COLOR, 'center', 'bold');
-    y += 40;
+    const { encounter, encounterEnemy, encounterChoices, player } = state;
+    if (!encounter || !encounterEnemy) return;
 
     const lines = [
-      'Nine connected regions. One seed. One quest.',
-      'Recover the Star Relic, break the Ancient Curse, or drive out the Mountain Beast.',
-      'Gear gates the danger. The true clue awaits in the foothills.',
-      'Backtrack, and the pass changes. Death ends the run.',
+      `Enemy: ${encounterEnemy.name}`,
+      `HP: ${Math.max(0, encounterEnemy.hp)}/${encounterEnemy.maxHp}`,
+      `ATK: ${encounterEnemy.atk}  DEF: ${encounterEnemy.def}`,
       '',
-      `Seed: ${state.seed} — Quest: ${state.quest ? QUEST_DESC[state.quest.type] : 'Unknown'}`,
-      best > 0 ? `Best run: ${best} turns home.` : 'No run completed yet.',
-      '',
-      'Arrows / WASD move · E / Enter / Space confirm · 1-4 choose · R restart',
+      'Choose your action:',
     ];
 
-    for (const line of lines) {
-      text(line, canvas.width / viewScale / 2, y, line ? 18 : 10, line ? MUTED_COLOR : TEXT_COLOR, 'center');
-      y += 28;
+    for (let i = 0; i < encounterChoices.length; i++) {
+      const c = encounterChoices[i];
+      const key = String.fromCharCode(97 + i); // a, b, c...
+      lines.push(`[${key}] ${c.name} - ${c.desc}`);
     }
 
-    y += 20;
-    text('Press Space, Enter, or Click to Begin', canvas.width / viewScale / 2, y, 24, ACCENT_COLOR, 'center', 'bold');
-    text('Original ASCII art by the author, CC0. No itch.io pack used.', canvas.width / viewScale / 2, canvas.height / viewScale - 40, 13, DIM_COLOR, 'center');
+    lines.push('');
+    lines.push(`Your HP: ${player.hp}/${player.maxHp}  MP: ${player.mp}/${player.maxMp}`);
+
+    drawPanel(5, 5, 68, lines.length + 2, 'ENCOUNTER', lines, 'Press a-z to choose');
   }
 
-  function drawOver(state, won) {
-    const overlayX = MAP_OFFSET_X + 40;
-    const overlayY = MAP_OFFSET_Y + 60;
-    const overlayW = MAP_W * CELL_W - 80;
-    const overlayH = MAP_H * CELL_H - 120;
-
-    ctx.fillStyle = 'rgba(10,10,15,0.9)';
-    ctx.fillRect(overlayX, overlayY, overlayW, overlayH);
-    ctx.strokeStyle = PANEL_LINE;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(overlayX, overlayY, overlayW, overlayH);
-
-    let y = overlayY + 40;
-    const title = won ? 'QUEST COMPLETE — THE PASS IS OPEN' : 'THE MOUNTAIN CLAIMS YOU';
-    text(title, overlayX + overlayW / 2, y, 30, won ? HP_GOOD : HP_BAD, 'center', 'bold');
-    y += 50;
-
-    // Outcome lines
+  function drawInventory(state) {
+    const { inventory, gear, player } = state;
     const lines = [
-      `Seed: ${state.seed}`,
-      `Quest: ${state.quest ? QUEST_DESC[state.quest.type] : 'Unknown'} — ${won ? 'COMPLETE' : 'UNFINISHED'}`,
-      `Turns: ${state.turnCount}`,
-      `Gear carried: ${state.gear.length > 0 ? state.gear.join(', ') : 'None'}`,
+      `Level ${player.level}  ATK: ${player.atk}  DEF: ${player.def}`,
+      `HP: ${player.hp}/${player.maxHp}  MP: ${player.mp}/${player.maxMp}  Gold: ${player.gold}`,
       '',
-      'The pass remembers your passing:',
+      'EQUIPPED:',
+      `Weapon: ${gear.weapon ? gear.weapon.name : '(empty)'}`,
+      `Armor: ${gear.armor ? gear.armor.name : '(empty)'}`,
+      `Accessory: ${gear.accessory ? gear.accessory.name : '(empty)'}`,
+      '',
+      'INVENTORY:',
     ];
 
-    // Backtrack changes
-    if (state.backtrackHistory && state.backtrackHistory.length > 1) {
-      lines.push('• Paths shifted. New fissures opened.');
-      lines.push('• The mountain awakens where you walked.');
-    } else {
-      lines.push('• Nothing changed — you did not return.');
+    for (let i = 0; i < inventory.length; i++) {
+      const item = inventory[i];
+      const key = i < 26 ? String.fromCharCode(97 + i) : String.fromCharCode(48 + (i - 26));
+      const action = item.type === 'consumable' ? 'Use' : 'Equip';
+      lines.push(`[${key}] ${item.name} (${action}, Drop)`);
     }
 
-    lines.push('', 'Press Space or R for a new seed.');
-
-    for (const line of lines) {
-      const color = line.startsWith('•') ? ACCENT_COLOR : (line.startsWith('Seed') || line.startsWith('Quest') || line.startsWith('Turns') || line.startsWith('Gear') ? TEXT_COLOR : MUTED_COLOR);
-      const weight = line.startsWith('Seed') || line.startsWith('Quest') || line.startsWith('Turns') || line.startsWith('Gear') ? 'bold' : '';
-      text(line, overlayX + overlayW / 2, y, line ? 16 : 10, color, 'center', weight);
-      y += 24;
+    if (inventory.length === 0) {
+      lines.push('(empty)');
     }
+
+    lines.push('');
+    lines.push('Press key to use/equip, Shift+key to drop, Esc to close');
+
+    drawPanel(3, 3, 72, lines.length + 2, 'INVENTORY', lines);
   }
 
-  function draw(state, screen, best, playerBlink) {
-    state.playerBlink = playerBlink;
+  function drawTitleScreen(best) {
+    const lines = [
+      'An ASCII Roguelike',
+      '',
+      'Arrow Keys / WASD: Move',
+      'Space / Enter: Interact / Confirm',
+      'I: Inventory    G: Pickup    Z: Wait',
+      'D: Descend      U: Ascend    R: Return Journey',
+      '',
+      'Tactical encounters with real choices.',
+      'Gear shapes your strategy.',
+      'The return path is not the same.',
+      '',
+      `Best Run: ${best || '—'}`,
+      '',
+      'Press Space to begin your ascent.',
+    ];
+    drawPanel(4, 4, 70, lines.length + 2, 'WHEN THE MOUNTAIN CALLS', lines);
+  }
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = BG_COLOR;
+  function drawGameOver(state) {
+    const { player, victory } = state;
+    const lines = [
+      victory ? 'YOU HAVE REACHED THE SUMMIT!' : 'YOU HAVE FALLEN',
+      '',
+      `Final Level: ${player.level}`,
+      `Kills: ${player.kills}`,
+      `Gold: ${player.gold}`,
+      `Steps: ${player.steps}`,
+      `Regions Explored: ${state.mountain.regions.filter(r => r.visited).length}/${REGIONS}`,
+      '',
+      victory ? 'The mountain accepts your offering.' : 'The mountain claims another.',
+      '',
+      'Press R to restart, Space for title.',
+    ];
+    drawPanel(4, 4, 70, lines.length + 2, victory ? 'VICTORY' : 'GAME OVER', lines);
+  }
+
+  function drawCredits() {
+    const lines = [...CREDITS];
+    drawPanel(2, 2, 74, lines.length + 2, 'CREDITS', lines, 'Press any key to return');
+  }
+
+  function drawReturnPrompt(state) {
+    const lines = [
+      'Begin the Return Journey?',
+      '',
+      'The mountain has changed.',
+      'New threats await in the deep.',
+      'Better gear may be found...',
+      '',
+      'Your current gear will be tested.',
+    ];
+    drawPanel(10, 10, 58, lines.length + 2, 'RETURN JOURNEY', lines, 'Press R to confirm, any other key to cancel');
+  }
+
+  /** Main draw function */
+  return function draw(state, screen, best) {
+    // Clear canvas
+    ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Set transform for tile rendering
     ctx.setTransform(viewScale, 0, 0, viewScale, viewX, viewY);
 
-    if (screen === SCREEN_TITLE) {
-      drawTitle(state, best);
-      return;
+    switch (screen) {
+      case SCREEN.TITLE:
+        drawTitleScreen(best);
+        break;
+
+      case SCREEN.PLAY:
+      case SCREEN.RETURN:
+        drawMap(state);
+        // Reset transform for UI
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        drawHUD(state);
+        drawMessages(state);
+        drawGear(state);
+        break;
+
+      case SCREEN.ENCOUNTER:
+        drawMap(state);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        drawHUD(state);
+        drawEncounter(state);
+        break;
+
+      case SCREEN.INVENTORY:
+        drawMap(state);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        drawHUD(state);
+        drawInventory(state);
+        break;
+
+      case SCREEN.OVER:
+      case SCREEN.VICTORY:
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        drawGameOver(state);
+        break;
+
+      default:
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        drawTitleScreen(best);
     }
-
-    drawMap(state);
-    drawHud(state);
-    drawLog(state);
-
-    if (screen === SCREEN_ENCOUNTER) {
-      drawEncounter(state);
-    }
-
-    if (screen === SCREEN_OVER || screen === SCREEN_WIN) {
-      drawOver(state, screen === SCREEN_WIN);
-    }
-  }
-
-  resize();
-  window.addEventListener('resize', resize);
-  return { draw };
+  };
 }
+
+export const SCREEN_TITLE = SCREEN.TITLE;
+export const SCREEN_PLAY = SCREEN.PLAY;
+export const SCREEN_PAUSED = SCREEN.PAUSED;
+export const SCREEN_OVER = SCREEN.OVER;
+export const SCREEN_VICTORY = SCREEN.VICTORY;
+export const SCREEN_INVENTORY = SCREEN.INVENTORY;
+export const SCREEN_ENCOUNTER = SCREEN.ENCOUNTER;
+export const SCREEN_RETURN = SCREEN.RETURN;

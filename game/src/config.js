@@ -1,105 +1,128 @@
-// Game configuration constants
+// When the Mountain Calls - Game Configuration
+export const FIELD = { width: 80, height: 45 }; // Terminal grid size
 
-/** Canvas and rendering */
-export const CELL_W = 12;
-export const CELL_H = 20;
-export const MAP_W = 80;
-export const MAP_H = 40;
-export const HUD_H = 6;
+export const SCREEN = {
+  TITLE: 'title',
+  PLAY: 'play',
+  PAUSED: 'paused',
+  OVER: 'over',
+  VICTORY: 'victory',
+  INVENTORY: 'inventory',
+  ENCOUNTER: 'encounter',
+  RETURN: 'return',
+};
 
-/** Game rules */
-export const MAX_HP = 10;
-export const START_HP = 10;
 export const REGIONS = 9;
-export const MIN_REGION_SIZE = 8;
-export const MAX_REGION_SIZE = 15;
+export const MAX_FLOOR = 5;
 
-/** Quest types */
-export const QUEST_TYPES = Object.freeze(['relic', 'curse', 'beast']);
+export const TILE = {
+  WALL: '#',
+  FLOOR: '.',
+  DOOR: '+',
+  STAIRS_DOWN: '>',
+  STAIRS_UP: '<',
+  PLAYER: '@',
+  ENEMY: 'E',
+  ITEM: '*',
+  CHEST: 'C',
+  ALTAR: 'A',
+  SIGN: '?',
+  FOG: '░',
+};
 
-/** Gear types */
-export const GEAR_TYPES = Object.freeze(['lantern', 'rope', 'boots', 'cloak', 'pickaxe', 'compass']);
+export const COLORS = {
+  bg: '#0a0a0f',
+  wall: '#3a3f4a',
+  floor: '#1a1f2e',
+  player: '#4fc3f7',
+  enemy: '#e5534b',
+  item: '#f2c94c',
+  chest: '#ce93d8',
+  altar: '#81c784',
+  sign: '#fff176',
+  text: '#eef1f5',
+  muted: '#8b93a3',
+  panel: '#151a24',
+  panelBorder: '#2a3040',
+  hp: '#ef5350',
+  mp: '#64b5f6',
+  gear: '#ffb74d',
+  quest: '#ba68c8',
+  danger: '#ff8a65',
+  safe: '#81c784',
+};
 
-/** Encounter choices */
-export const ENCOUNTER_CHOICES = Object.freeze(['fight', 'flee', 'parley', 'sneak']);
+export const REGION_NAMES = [
+  'Foothills', 'Whispering Pines', 'Echo Caves', 'Sunken Ruins',
+  'Crystal Vein', 'Windward Pass', 'Ashen Wastes', 'Frostpeak', 'Summit Shrine'
+];
 
-/** Screens */
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_ENCOUNTER = 'encounter';
-export const SCREEN_OVER = 'over';
-export const SCREEN_WIN = 'win';
+export const REGION_THEMES = [
+  { wall: '#4a453a', floor: '#2a2720', accent: '#d4a574' }, // Foothills - sandy
+  { wall: '#3a4a3a', floor: '#202a20', accent: '#74d474' }, // Pines - green
+  { wall: '#4a3a4a', floor: '#2a202a', accent: '#d474d4' }, // Caves - purple
+  { wall: '#3a3a4a', floor: '#20202a', accent: '#7474d4' }, // Ruins - blue
+  { wall: '#3a4a4a', floor: '#202a2a', accent: '#74d4d4' }, // Crystal - cyan
+  { wall: '#4a4a3a', floor: '#2a2a20', accent: '#d4d474' }, // Pass - yellow
+  { wall: '#4a3a3a', floor: '#2a2020', accent: '#d47474' }, // Wastes - red
+  { wall: '#3a4a4a', floor: '#202a2a', accent: '#74b4d4' }, // Frostpeak - ice blue
+  { wall: '#4a4a4a', floor: '#2a2a2a', accent: '#f4f4f4' }, // Summit - white
+];
 
-/** Directions */
-export const DIRS = Object.freeze([
-  [-1, -1], [0, -1], [1, -1],
-  [-1,  0],         [1,  0],
-  [-1,  1], [0,  1], [1,  1],
-]);
+export const ENEMY_TYPES = [
+  { name: 'Goblin', hp: 8, atk: 3, def: 1, xp: 5, glyph: 'g', color: '#81c784', desc: 'A scrappy ambusher.' },
+  { name: 'Wolf', hp: 10, atk: 4, def: 1, xp: 7, glyph: 'w', color: '#a1887f', desc: 'Fast and hungry.' },
+  { name: 'Skeleton', hp: 12, atk: 5, def: 2, xp: 10, glyph: 's', color: '#e0e0e0', desc: 'Ancient bones animated.' },
+  { name: 'Orc', hp: 18, atk: 7, def: 3, xp: 18, glyph: 'O', color: '#a5d6a7', desc: 'Brute strength.' },
+  { name: 'Wraith', hp: 15, atk: 6, def: 2, xp: 20, glyph: 'W', color: '#b39ddb', desc: 'Phasing through walls.' },
+  { name: 'Troll', hp: 30, atk: 9, def: 4, xp: 35, glyph: 'T', color: '#66bb6a', desc: 'Regenerates each turn.' },
+  { name: 'Golem', hp: 40, atk: 11, def: 6, xp: 50, glyph: 'G', color: '#90a4ae', desc: 'Stone skin, heavy blows.' },
+  { name: 'Dragonkin', hp: 35, atk: 13, def: 5, xp: 60, glyph: 'D', color: '#ef5350', desc: 'Breathes fire.' },
+  { name: 'Avatar', hp: 50, atk: 16, def: 7, xp: 100, glyph: '☠', color: '#f06292', desc: 'The mountain\'s champion.' },
+];
 
-/** Tile characters */
-export const TILES = Object.freeze({
-  wall: '#',
-  floor: '.',
-  path: '≈',
-  player: '@',
-  gear: '◇',
-  clue: '?',
-  objective: '★',
-  beast: '▲',
-  cursed: '☠',
-  relic: '◈',
-  entrance: '◀',
-  exit: '▶',
-  changed: '~',
-  danger: '⚡',
-  safe: '☐',
-});
+export const ITEM_TYPES = [
+  { name: 'Health Potion', type: 'consumable', effect: 'heal', value: 15, glyph: '!', color: '#ef5350', desc: 'Restores 15 HP.' },
+  { name: 'Mana Potion', type: 'consumable', effect: 'mana', value: 10, glyph: '!', color: '#64b5f6', desc: 'Restores 10 MP.' },
+  { name: 'Iron Sword', type: 'weapon', slot: 'weapon', atk: 5, glyph: '/', color: '#b0bec5', desc: '+5 Attack.' },
+  { name: 'Steel Sword', type: 'weapon', slot: 'weapon', atk: 9, glyph: '/', color: '#eceff1', desc: '+9 Attack.' },
+  { name: 'Runeblade', type: 'weapon', slot: 'weapon', atk: 14, glyph: '/', color: '#ba68c8', desc: '+14 Attack, magic.' },
+  { name: 'Leather Armor', type: 'armor', slot: 'armor', def: 3, glyph: '[', color: '#a1887f', desc: '+3 Defense.' },
+  { name: 'Chainmail', type: 'armor', slot: 'armor', def: 6, glyph: '[', color: '#b0bec5', desc: '+6 Defense.' },
+  { name: 'Plate Armor', type: 'armor', slot: 'armor', def: 10, glyph: '[', color: '#eceff1', desc: '+10 Defense.' },
+  { name: 'Amulet of Vitality', type: 'accessory', slot: 'accessory', hp: 10, glyph: '"', color: '#f2c94c', desc: '+10 Max HP.' },
+  { name: 'Ring of Power', type: 'accessory', slot: 'accessory', atk: 3, glyph: '=', color: '#ffb74d', desc: '+3 Attack.' },
+  { name: 'Cloak of Shadows', type: 'accessory', slot: 'accessory', def: 3, glyph: '}', color: '#78909c', desc: '+3 Defense, stealth.' },
+];
 
-/** Region names */
-export const REGION_NAMES = Object.freeze([
-  'Foothills', 'Whispering Pines', 'Echo Ridge', 'Frost Cleft',
-  'Shadow Gulch', 'Stone Heart', 'Veiled Summit', 'Ancient Pass', 'Mountain Crown'
-]);
+export const QUESTS = [
+  { id: 'relic', name: 'The Heartstone', desc: 'Retrieve the Heartstone from the Summit Shrine.', clue: 'The path splits at region 5; the upper road bears the old sigil.' },
+  { id: 'tome', name: 'The Lost Tome', desc: 'Find the Tome of Winds in the Crystal Vein.', clue: 'Blue crystals glow where the tome rests, past the third turning.' },
+  { id: 'crown', name: 'The Old Crown', desc: 'Claim the Crown of the First King in the Sunken Ruins.', clue: 'Water reflects the crown\'s gleam in the deepest chamber.' },
+];
 
-/** Quest descriptions */
-export const QUEST_DESC = Object.freeze({
-  relic: 'Recover the Star Relic',
-  curse: 'Break the Ancient Curse',
-  beast: 'Drive Out the Mountain Beast',
-});
+export const GEAR_SLOTS = ['weapon', 'armor', 'accessory'];
 
-/** Gear descriptions */
-export const GEAR_DESC = Object.freeze({
-  lantern: 'Lantern — reveals hidden paths',
-  rope: 'Climbing Rope — cross vertical shafts',
-  boots: 'Iron Boots — traverse unstable ground',
-  cloak: 'Shadow Cloak — evade beast awareness',
-  pickaxe: 'Mining Pick — break through walls',
-  compass: 'True Compass — never lose your way',
-});
+export const CLUES = [
+  'The mountain remembers those who climb with purpose.',
+  'Old paths fade; new ones are made by the bold.',
+  'At the crossroads, the wind sings the true way.',
+  'What goes up changed may not come down the same.',
+  'The summit watches. The roots remember.',
+];
 
-/** Encounter templates */
-export const ENCOUNTERS = Object.freeze({
-  relic: Object.freeze([
-    { text: 'A glimmering shard blocks your path. The air hums with power.', danger: 3, clueHint: 'The relic pulses toward the summit.' },
-    { text: 'Ancient wards flare as you approach the relic\'s resting place.', danger: 4, clueHint: 'Wards weaken where the curse took hold.' },
-  ]),
-  curse: Object.freeze([
-    { text: 'The ground bleeds shadow. A cursed sigil pulses beneath your feet.', danger: 4, clueHint: 'The curse originates from the beast\'s lair.' },
-    { text: 'Whispers rise from cracked stone. The curse fights to remain.', danger: 3, clueHint: 'Three anchors bind the curse to this pass.' },
-  ]),
-  beast: Object.freeze([
-    { text: 'A massive shape shifts in the darkness. The beast stirs.', danger: 5, clueHint: 'The beast fears the lantern\'s true light.' },
-    { text: 'Clawed prints lead deeper. The beast hunts even now.', danger: 4, clueHint: 'Its den lies where the pass folds back on itself.' },
-  ]),
-});
+export const CREDITS = [
+  'When the Mountain Calls',
+  'ASCII Roguelike for make.fun',
+  '',
+  'Design & Code: Original work',
+  'Inspired by: Rogue, Brogue, Caves of Qud',
+  'Font: JetBrains Mono (Google Fonts)',
+  'Colors: Material Design palette',
+  '',
+  'Built for "When the Mountain Calls" competition',
+  'Harness: program/v1',
+];
 
-/** Backtrack changes */
-export const BACKTRACK_CHANGES = Object.freeze([
-  'The path you came from has collapsed. A new fissure opens elsewhere.',
-  'Stones have shifted. What was wall is now passage.',
-  'The air grows colder. Frost patterns trace new routes.',
-  'Echoes return distorted. The pass remembers your passing.',
-  'Veins of crystal glow where you stepped. The mountain awakens.',
-]);
+export const BEST_KEY = 'mountain-calls.best';
+export const SEED_KEY = 'mountain-calls.seed';
